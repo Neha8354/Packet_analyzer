@@ -1,0 +1,3 @@
+native/*.cpp linguist-language=C++
+native/*.hpp linguist-language=C++
+tools/*.py linguist-language=Python
