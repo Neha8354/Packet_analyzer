@@ -2,7 +2,7 @@ name: Test Packet Analyzer
 
 on:
   push:
-    branches: [main, verify/cpp-engine, verify/cpp-refinement]
+    branches: [main, verify/cpp-engine, verify/cpp-refinement, verify/ipv6]
   pull_request:
 
 permissions: {}
@@ -72,6 +72,24 @@ jobs:
           run("dpi", sample, out_a)
           assert Path(out_a).read_bytes() == Path(sample).read_bytes(), "Valid capture did not replace output"
           print("Output remains intact on a failed read and is replaced on a successful run.")
+
+          from ipaddress import IPv6Address
+          import struct
+
+          src = IPv6Address("2001:db8::1").packed
+          dst = IPv6Address("2001:db8::2").packed
+          ethernet = bytes.fromhex("02000000000202000000000186dd")
+          ip = struct.pack("!IHBB16s16s", 0x60000000, 16, 60, 64, src, dst)
+          options = bytes([17, 0]) + bytes(6)
+          udp = struct.pack("!HHHH", 50000, 53, 8, 0)
+          frame = ethernet + ip + options + udp
+          ipv6_capture = build / "ipv6.pcap"
+          ipv6_capture.write_bytes(Path(sample).read_bytes()[:24] +
+                                   struct.pack("<IIII", 1, 0, len(frame), len(frame)) + frame)
+          ipv6_report = run("dpi", str(ipv6_capture), str(build / "ipv6-filtered.pcap"),
+                            "--block-ip", "2001:DB8::1")
+          assert "Dropped: 1" in ipv6_report and "UDP: 1" in ipv6_report, ipv6_report
+          print("Compressed IPv6 rule matched a packet with a Destination Options header.")
           PY
       - name: Test the browser analyzer
         working-directory: source

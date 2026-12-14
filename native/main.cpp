@@ -114,7 +114,7 @@ int main(int argc, char** argv) {
             } else if (inspect && (flag == "-n" || flag == "--max-packets")) {
                 options.preview = count_from(value, 1000000);
             } else if (filtering && flag == "--block-ip") {
-                options.block_ips.emplace_back(value);
+                options.block_ips.push_back(capture::normalize_ip(std::string(value)));
             } else if (filtering && flag == "--block-app") {
                 options.block_apps.emplace_back(value);
             } else if (filtering && flag == "--block-domain") {

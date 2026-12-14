@@ -55,6 +55,7 @@ struct Packet {
 };
 
 Packet inspect(const Bytes& frame);
+std::string normalize_ip(const std::string& input);
 
 struct Options {
     std::vector<std::string> block_ips;

@@ -5,8 +5,16 @@
 #include <cctype>
 #include <optional>
 #include <sstream>
+#include <stdexcept>
 #include <string_view>
 #include <utility>
+
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
+#include <arpa/inet.h>
+#endif
 
 namespace capture {
 namespace {
@@ -234,6 +242,22 @@ void ipv6_transport(Packet& packet, View data) {
 }
 
 } // namespace
+
+std::string normalize_ip(const std::string& input) {
+    std::array<char, 16> bytes{};
+#ifdef _WIN32
+    const auto parse_address = InetPtonA;
+#else
+    const auto parse_address = inet_pton;
+#endif
+    if (parse_address(AF_INET, input.c_str(), bytes.data()) == 1) {
+        return address(View(bytes.data(), 4), true);
+    }
+    if (parse_address(AF_INET6, input.c_str(), bytes.data()) == 1) {
+        return address(View(bytes.data(), bytes.size()), false);
+    }
+    throw std::runtime_error("Invalid IP address: " + input);
+}
 
 Packet inspect(const Bytes& frame) {
     Packet packet;

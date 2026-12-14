@@ -6,6 +6,46 @@ const MAGIC = new Map([
 ]);
 const protocols = new Map([[1, "ICMP"], [6, "TCP"], [17, "UDP"], [58, "ICMPv6"]]);
 
+function ipv6Address(frame, offset) {
+  const groups = Array.from({ length: 8 }, (_, index) => frame.getUint16(offset + index * 2));
+  let bestStart = 0;
+  let bestLength = 1;
+  for (let i = 0; i < groups.length;) {
+    if (groups[i] !== 0) {
+      i++;
+      continue;
+    }
+    const start = i;
+    while (i < groups.length && groups[i] === 0) i++;
+    if (i - start > bestLength) {
+      bestStart = start;
+      bestLength = i - start;
+    }
+  }
+  const hex = groups.map(group => group.toString(16));
+  if (bestLength === 1) return hex.join(":");
+  return hex.slice(0, bestStart).join(":") + "::" +
+    hex.slice(bestStart + bestLength).join(":");
+}
+
+function ipv6Transport(frame, start, end) {
+  let id = frame.getUint8(start + 6);
+  let offset = start + 40;
+  while (id === 0 || id === 43 || id === 44 || id === 51 || id === 60) {
+    if (offset + 8 > end) return null;
+    const next = frame.getUint8(offset);
+    if (id === 44 && (frame.getUint16(offset + 2) & 0xfff8) !== 0) {
+      return { id: next, offset, firstFragment: false };
+    }
+    const field = frame.getUint8(offset + 1);
+    const length = id === 44 ? 8 : id === 51 ? (field + 2) * 4 : (field + 1) * 8;
+    if ((id === 51 && length < 12) || offset + length > end) return null;
+    id = next;
+    offset += length;
+  }
+  return { id, offset, firstFragment: true };
+}
+
 function packetFrame(frame, preview) {
   if (frame.byteLength < 14) return { protocol: "Incomplete" };
   let type = frame.getUint16(12);
@@ -26,13 +66,24 @@ function packetFrame(frame, preview) {
   const length = v4 ? (header & 15) * 4 : minimum;
   if (length < minimum || start + length > frame.byteLength) return { protocol: "Incomplete" };
 
-  const id = frame.getUint8(start + (v4 ? 9 : 6));
+  const ipEnd = start + (v4 ? frame.getUint16(start + 2) : 40 + frame.getUint16(start + 4));
+  if (ipEnd < start + length) return { protocol: "Incomplete" };
+  const end = Math.min(ipEnd, frame.byteLength);
+  const transport = v4
+    ? {
+        id: frame.getUint8(start + 9),
+        offset: start + length,
+        firstFragment: (frame.getUint16(start + 6) & 0x1fff) === 0,
+      }
+    : ipv6Transport(frame, start, end);
+  if (!transport) return { protocol: "Incomplete" };
+  const { id, offset, firstFragment } = transport;
   const protocol = protocols.get(id) ?? "IP " + id;
   if (!preview) return { protocol };
 
-  const address = offset => Array.from({ length: v4 ? 4 : 8 }, (_, index) =>
-    v4 ? frame.getUint8(offset + index) : frame.getUint16(offset + index * 2).toString(16)
-  ).join(v4 ? "." : ":");
+  const address = offset => v4
+    ? Array.from({ length: 4 }, (_, index) => frame.getUint8(offset + index)).join(".")
+    : ipv6Address(frame, offset);
   const sourceAddress = address(start + (v4 ? 12 : 8));
   const destinationAddress = address(start + (v4 ? 16 : 24));
   let source = sourceAddress;
@@ -40,12 +91,10 @@ function packetFrame(frame, preview) {
   let sourcePort;
   let destinationPort;
 
-  const transport = start + length;
-  const firstFragment = !v4 || (frame.getUint16(start + 6) & 0x1fff) === 0;
-  const ipEnd = start + (v4 ? frame.getUint16(start + 2) : 40 + frame.getUint16(start + 4));
-  if ((id === 6 || id === 17) && firstFragment && transport + 4 <= Math.min(ipEnd, frame.byteLength)) {
-    sourcePort = frame.getUint16(transport);
-    destinationPort = frame.getUint16(transport + 2);
+  if (firstFragment && ((id === 6 && offset + 20 <= end) ||
+      (id === 17 && offset + 8 <= end && frame.getUint16(offset + 4) >= 8))) {
+    sourcePort = frame.getUint16(offset);
+    destinationPort = frame.getUint16(offset + 2);
     source = (v4 ? sourceAddress : "[" + sourceAddress + "]") + ":" + sourcePort;
     destination = (v4 ? destinationAddress : "[" + destinationAddress + "]") + ":" + destinationPort;
   }

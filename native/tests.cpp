@@ -92,6 +92,11 @@ void test_ipv6_headers() {
 
     // Destination Options, followed by a Fragment header, then UDP.
     frame[20] = 60;
+    frame[22] = 0x20;
+    frame[23] = 0x01;
+    frame[24] = 0x0d;
+    frame[25] = 0xb8;
+    frame[37] = 1;
     frame[54] = 44;
     frame[62] = 17;
     frame[70] = 0xc3;
@@ -101,6 +106,10 @@ void test_ipv6_headers() {
     const auto first = capture::inspect(frame);
     expect(first.protocol == "UDP" && first.has_ports && first.destination_port == 53,
            "Expected UDP ports after IPv6 extension headers");
+    expect(capture::normalize_ip("2001:DB8::1") == first.source,
+           "Expected compressed and packet IPv6 addresses to match");
+    expect(capture::normalize_ip("192.0.2.1") == "192.0.2.1",
+           "Expected IPv4 address parsing");
 
     frame[65] = 8;
     const auto later = capture::inspect(frame);

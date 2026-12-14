@@ -18,13 +18,13 @@ python tools/make_sample.py build/sample.pcap
 
 With a Visual Studio build, use the executable at `build/Release/dpi_engine.exe`. The `dpi_engine input.pcap output.pcap` form is also supported.
 
-Use `--block-ip 192.0.2.10` to match either endpoint, `--block-app YouTube` to match the classified application, or `--block-domain example.net` to match a domain and its subdomains. Parallel mode uses `--threads 4`; the `--lbs 2 --fps 2` syntax also selects four workers. Packet inspection runs in bounded batches and the filter writes accepted packets in capture order.
+Use `--block-ip 192.0.2.10` or `--block-ip 2001:db8::1` to match either endpoint, `--block-app YouTube` to match the classified application, or `--block-domain example.net` to match a domain and its subdomains. Parallel mode uses `--threads 4`; the `--lbs 2 --fps 2` syntax also selects four workers. Packet inspection runs in bounded batches and the filter writes accepted packets in capture order.
 
 The CLI processes saved classic Ethernet captures, including VLAN-tagged frames and common IPv6 extension headers. Application names come from metadata visible within individual captured packets, so split handshakes may limit classification. Rules act when packets are processed, so earlier records can be written before a flow's domain becomes visible. The CLI replaces the destination PCAP only after processing and closing the complete output successfully.
 
 ## Browser viewer
 
-Open the deployed page and choose **Try sample** or select a `.pcap` file up to 32 MiB. The viewer shows up to 100 packet records and counts the entire capture. It supports classic PCAP with microsecond or nanosecond timestamps, IPv4, IPv6, TCP, UDP, ICMP, and Ethernet with VLAN tags. IPv6 packet headers with extension headers are counted by their immediate next-header value.
+Open the deployed page and choose **Try sample** or select a `.pcap` file up to 32 MiB. The viewer shows up to 100 packet records and counts the entire capture. It supports classic PCAP with microsecond or nanosecond timestamps, IPv4, IPv6, TCP, UDP, ICMP, and Ethernet with VLAN tags. It follows common IPv6 extension headers to identify the transport protocol and displays IPv6 addresses in compressed form.
 
 Use **Protocol** and **Search IP or port** to refine the first 100 packet records. **Download CSV** saves the rows currently shown.
 
