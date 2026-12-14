@@ -2,11 +2,17 @@
 
 A C++17 command-line tool for Ethernet PCAP analysis and filtering, with a browser viewer for quick packet inspection. The native engine reads classic PCAP, tracks bidirectional IPv4 and IPv6 flows, and can classify applications from visible TLS Client Hello SNI, HTTP Host headers, and DNS questions.
 
+## Tech stack
+
+- [C++17](native/) handles PCAP parsing, flow tracking, and filtering.
+- [Python](tools/make_sample.py) generates a synthetic capture for testing.
+- [JavaScript, HTML, and CSS](public/) power the browser viewer.
+
 ## C++ quick start
 
 Build with a C++17 compiler and CMake 3.16 or later. Python 3 generates the sample capture.
 
-+```sh
+```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
@@ -14,7 +20,7 @@ python tools/make_sample.py build/sample.pcap
 ./build/dpi_engine analyze build/sample.pcap -n 5
 ./build/dpi_engine stats build/sample.pcap
 ./build/dpi_engine dpi build/sample.pcap build/filtered.pcap --block-app YouTube --block-domain example.net
-+```
+```
 
 With a Visual Studio build, use the executable at `build/Release/dpi_engine.exe`. The `dpi_engine input.pcap output.pcap` form is also supported.
 
