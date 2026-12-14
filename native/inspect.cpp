@@ -204,6 +204,35 @@ void transport(Packet& packet, View data, bool first_fragment) {
     }
 }
 
+void ipv6_transport(Packet& packet, View data) {
+    for (;;) {
+        const unsigned kind = packet.ip_protocol;
+        if (kind != 0 && kind != 43 && kind != 44 && kind != 51 && kind != 60) {
+            transport(packet, data, true);
+            return;
+        }
+
+        if (data.size() < 8) return;
+        const unsigned next = octet(data, 0);
+        std::size_t length = 8;
+        if (kind == 44) {
+            if ((be16(data, 2) & 0xfff8) != 0) {
+                packet.ip_protocol = static_cast<std::uint8_t>(next);
+                transport(packet, {}, false);
+                return;
+            }
+        } else if (kind == 51) {
+            length = (octet(data, 1) + 2) * 4;
+            if (length < 12) return;
+        } else {
+            length = (octet(data, 1) + 1) * 8;
+        }
+        if (length > data.size()) return;
+        packet.ip_protocol = static_cast<std::uint8_t>(next);
+        data.remove_prefix(length);
+    }
+}
+
 } // namespace
 
 Packet inspect(const Bytes& frame) {
@@ -236,8 +265,13 @@ Packet inspect(const Bytes& frame) {
     packet.source = address(ip.substr(ipv4 ? 12 : 8, ipv4 ? 4 : 16), ipv4);
     packet.destination = address(ip.substr(ipv4 ? 16 : 24, ipv4 ? 4 : 16), ipv4);
     packet.ip_protocol = static_cast<std::uint8_t>(octet(ip, ipv4 ? 9 : 6));
-    const bool first_fragment = !ipv4 || (be16(ip, 6) & 0x1fff) == 0;
-    transport(packet, ip.substr(header, length - header), first_fragment);
+    const auto data = ip.substr(header, length - header);
+    if (ipv4) {
+        const bool first_fragment = (be16(ip, 6) & 0x1fff) == 0;
+        transport(packet, data, first_fragment);
+    } else {
+        ipv6_transport(packet, data);
+    }
     return packet;
 }
 

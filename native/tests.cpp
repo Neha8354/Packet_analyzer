@@ -83,12 +83,38 @@ void test_parallel_filtering() {
     std::remove(output.c_str());
 }
 
+void test_ipv6_headers() {
+    capture::Bytes frame(14 + 40 + 16 + 8);
+    frame[12] = 0x86;
+    frame[13] = 0xdd;
+    frame[14] = 0x60;
+    frame[19] = 24;
+
+    // Destination Options, followed by a Fragment header, then UDP.
+    frame[20] = 60;
+    frame[54] = 44;
+    frame[62] = 17;
+    frame[70] = 0xc3;
+    frame[71] = 0x50;
+    frame[73] = 53;
+    frame[75] = 8;
+    const auto first = capture::inspect(frame);
+    expect(first.protocol == "UDP" && first.has_ports && first.destination_port == 53,
+           "Expected UDP ports after IPv6 extension headers");
+
+    frame[65] = 8;
+    const auto later = capture::inspect(frame);
+    expect(later.protocol == "UDP" && !later.has_ports,
+           "Later IPv6 fragments should not be read as UDP headers");
+}
+
 } // namespace
 
 int main() {
     try {
         test_inspection();
         test_parallel_filtering();
+        test_ipv6_headers();
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

@@ -3,6 +3,7 @@
 #include <charconv>
 #include <filesystem>
 #include <iostream>
+#include <random>
 #include <stdexcept>
 #include <string_view>
 
@@ -35,6 +36,38 @@ void protect_input(const std::string& input, const std::string& output) {
         throw std::runtime_error("Input and output must be different files");
     }
 }
+
+class StagedCapture {
+public:
+    explicit StagedCapture(const std::string& output) : destination_(std::filesystem::absolute(output)) {
+        std::random_device random;
+        for (int attempt = 0; attempt < 16; ++attempt) {
+            auto directory = destination_.parent_path() / (".pcap-tmp-" + std::to_string(random()));
+            if (std::filesystem::create_directory(directory)) {
+                directory_.swap(directory);
+                return;
+            }
+        }
+        throw std::runtime_error("Could not create a temporary output directory");
+    }
+
+    ~StagedCapture() {
+        std::error_code error;
+        std::filesystem::remove(directory_ / "capture.pcap", error);
+        std::filesystem::remove(directory_, error);
+    }
+
+    StagedCapture(const StagedCapture&) = delete;
+    StagedCapture& operator=(const StagedCapture&) = delete;
+
+    std::filesystem::path file() const { return directory_ / "capture.pcap"; }
+
+    void publish() const { std::filesystem::rename(file(), destination_); }
+
+private:
+    std::filesystem::path destination_;
+    std::filesystem::path directory_;
+};
 
 } // namespace
 
@@ -100,9 +133,11 @@ int main(int argc, char** argv) {
         capture::Reader reader(input);
         if (filtering) {
             protect_input(input, output);
-            capture::Writer writer(output, reader.header());
+            const StagedCapture staged(output);
+            capture::Writer writer(staged.file().string(), reader.header());
             const auto report = capture::analyze(reader, &writer, options, std::cout);
             writer.finish();
+            staged.publish();
             capture::print(report, std::cout);
         } else {
             capture::print(capture::analyze(reader, nullptr, options, std::cout), std::cout);

@@ -2,7 +2,7 @@ name: Test Packet Analyzer
 
 on:
   push:
-    branches: [main, verify/cpp-engine]
+    branches: [main, verify/cpp-engine, verify/cpp-refinement]
   pull_request:
 
 permissions: {}
@@ -61,6 +61,17 @@ jobs:
           blocked_ip = run("dpi", sample, str(build / "filtered-ip.pcap"), "--block-ip", "192.0.2.10")
           assert "Dropped: 5" in blocked_ip, blocked_ip
           print("Application, domain, and IP rules passed. Single and parallel outputs match.")
+
+          previous = Path(out_a).read_bytes()
+          incomplete = build / "incomplete.pcap"
+          incomplete.write_bytes(Path(sample).read_bytes()[:-1])
+          attempt = subprocess.run([str(exe), "dpi", str(incomplete), out_a], capture_output=True)
+          assert attempt.returncode != 0 and b"Incomplete PCAP packet data" in attempt.stderr
+          assert Path(out_a).read_bytes() == previous, "A failed read replaced the previous output"
+          assert not list(build.glob(".pcap-tmp-*")), "Temporary capture directory was left behind"
+          run("dpi", sample, out_a)
+          assert Path(out_a).read_bytes() == Path(sample).read_bytes(), "Valid capture did not replace output"
+          print("Output remains intact on a failed read and is replaced on a successful run.")
           PY
       - name: Test the browser analyzer
         working-directory: source
