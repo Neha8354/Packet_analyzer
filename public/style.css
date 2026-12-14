@@ -8,6 +8,18 @@ p, dt, th { color: #b5cec2; }
 section.panel { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1rem; padding: 1rem; margin-top: 2rem; }
 label { font-weight: 650; }
 input { max-width: 100%; font: inherit; }
+.filters { display: flex; flex-wrap: wrap; gap: .8rem 1.1rem; align-items: end; padding: 1rem; }
+.filters > div { display: grid; gap: .25rem; }
+.filters select, .filters input {
+  font: inherit;
+  min-width: 0;
+  border: 1px solid #527669;
+  border-radius: .35rem;
+  background: #10231f;
+  color: inherit;
+  padding: .5rem .7rem;
+}
+#preview-status { margin: .65rem 0; }
 button { font: inherit; font-weight: 650; padding: .55rem 1rem; border: 0; border-radius: .35rem; background: #abe2b5; color: #162e23; cursor: pointer; }
 button:disabled, input:disabled { opacity: .55; cursor: wait; }
 :focus-visible { outline: 2px solid #e5ff89; outline-offset: 3px; }

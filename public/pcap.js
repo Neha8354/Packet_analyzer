@@ -33,17 +33,23 @@ function packetFrame(frame, preview) {
   const address = offset => Array.from({ length: v4 ? 4 : 8 }, (_, index) =>
     v4 ? frame.getUint8(offset + index) : frame.getUint16(offset + index * 2).toString(16)
   ).join(v4 ? "." : ":");
-  let source = address(start + (v4 ? 12 : 8));
-  let destination = address(start + (v4 ? 16 : 24));
+  const sourceAddress = address(start + (v4 ? 12 : 8));
+  const destinationAddress = address(start + (v4 ? 16 : 24));
+  let source = sourceAddress;
+  let destination = destinationAddress;
+  let sourcePort;
+  let destinationPort;
 
   const transport = start + length;
   const firstFragment = !v4 || (frame.getUint16(start + 6) & 0x1fff) === 0;
   const ipEnd = start + (v4 ? frame.getUint16(start + 2) : 40 + frame.getUint16(start + 4));
   if ((id === 6 || id === 17) && firstFragment && transport + 4 <= Math.min(ipEnd, frame.byteLength)) {
-    source = (v4 ? source : "[" + source + "]") + ":" + frame.getUint16(transport);
-    destination = (v4 ? destination : "[" + destination + "]") + ":" + frame.getUint16(transport + 2);
+    sourcePort = frame.getUint16(transport);
+    destinationPort = frame.getUint16(transport + 2);
+    source = (v4 ? sourceAddress : "[" + sourceAddress + "]") + ":" + sourcePort;
+    destination = (v4 ? destinationAddress : "[" + destinationAddress + "]") + ":" + destinationPort;
   }
-  return { protocol, source, destination };
+  return { protocol, source, destination, sourceAddress, destinationAddress, sourcePort, destinationPort };
 }
 
 export function analyzeCapture(buffer) {
