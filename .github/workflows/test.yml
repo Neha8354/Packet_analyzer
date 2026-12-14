@@ -1,0 +1,67 @@
+name: Test Packet Analyzer
+
+on:
+  push:
+    branches: [main, verify/cpp-engine]
+  pull_request:
+
+permissions: {}
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out source
+        run: |
+          git init source
+          git -C source fetch --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_REF"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Build and test C++17
+        working-directory: source
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release --parallel
+          ctest --test-dir build -C Release --output-on-failure
+      - name: Verify the synthetic capture and PCAP filtering
+        working-directory: source
+        run: |
+          python tools/make_sample.py build/sample.pcap
+          python - <<'PY'
+          from pathlib import Path
+          import subprocess
+
+          build = Path("build")
+          exe = next(p.resolve() for p in build.rglob("dpi_engine*")
+                     if p.is_file() and p.name in ("dpi_engine", "dpi_engine.exe"))
+
+          def run(*args):
+              return subprocess.check_output([str(exe), *args], text=True)
+
+          sample = str(build / "sample.pcap")
+          report = run("stats", sample)
+          assert "Packets: 5" in report and "Flows: 4" in report, report
+          assert all(name in report for name in ["www.youtube.com", "example.net", "example.com"]), report
+          out_a = str(build / "filtered-single.pcap")
+          out_b = str(build / "filtered-parallel.pcap")
+          rules = ["--block-app", "YouTube", "--block-domain", "example.net"]
+          filtered = run("dpi", sample, out_a, *rules)
+          assert "Dropped: 3" in filtered, filtered
+          run(sample, out_b, "--lbs", "2", "--fps", "2", *rules)
+          assert Path(out_a).read_bytes() == Path(out_b).read_bytes()
+          assert "Packets: 2" in run("stats", out_a)
+          blocked_ip = run("dpi", sample, str(build / "filtered-ip.pcap"), "--block-ip", "192.0.2.10")
+          assert "Dropped: 5" in blocked_ip, blocked_ip
+          print("Application, domain, and IP rules passed. Single and parallel outputs match.")
+          PY
+      - name: Test the browser analyzer
+        working-directory: source
+        run: npm test

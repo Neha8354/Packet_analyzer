@@ -1,0 +1,27 @@
+cmake_minimum_required(VERSION 3.16)
+project(PacketAnalyzer LANGUAGES CXX)
+
+find_package(Threads REQUIRED)
+add_library(packet_core native/pcap.cpp native/inspect.cpp native/pipeline.cpp)
+target_include_directories(packet_core PUBLIC native)
+target_compile_features(packet_core PUBLIC cxx_std_17)
+set_target_properties(packet_core PROPERTIES CXX_EXTENSIONS OFF)
+target_link_libraries(packet_core PUBLIC Threads::Threads)
+
+add_executable(dpi_engine native/main.cpp)
+target_link_libraries(dpi_engine PRIVATE packet_core)
+
+if(MSVC)
+    target_compile_options(packet_core PRIVATE /W4)
+    target_compile_options(dpi_engine PRIVATE /W4)
+else()
+    target_compile_options(packet_core PRIVATE -Wall -Wextra -Wpedantic)
+    target_compile_options(dpi_engine PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(packet_tests native/tests.cpp)
+    target_link_libraries(packet_tests PRIVATE packet_core)
+    add_test(NAME packet_tests COMMAND packet_tests)
+endif()
