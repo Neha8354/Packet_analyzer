@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="View Ethernet PCAP files locally in your browser.">
+  <title>Packet Analyzer</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <main>
+    <header><h1>Packet Analyzer</h1><p>View an Ethernet PCAP capture. Your file stays on your device.</p></header>
+    <section class="panel" aria-label="Open a capture">
+      <label for="capture">Choose a PCAP file</label>
+      <input id="capture" type="file" accept=".pcap,application/vnd.tcpdump.pcap">
+      <button id="sample" type="button">Try sample</button>
+    </section>
+    <p id="status" role="status"></p>
+    <section id="results" hidden aria-label="Capture results">
+      <h2 id="filename"></h2>
+      <dl id="metrics"></dl>
+      <div class="panel table-wrap">
+        <table>
+          <caption id="caption"></caption>
+          <thead><tr><th scope="col">Packet</th><th scope="col">Protocol</th><th scope="col">Source</th><th scope="col">Destination</th><th scope="col">Captured bytes</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
