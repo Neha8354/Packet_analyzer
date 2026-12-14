@@ -2,7 +2,7 @@ name: Test Packet Analyzer
 
 on:
   push:
-    branches: [main, verify/cpp-engine, verify/cpp-refinement, verify/ipv6]
+    branches: [main, verify/cpp-engine, verify/cpp-refinement, verify/ipv6, verify/reuse-workers]
   pull_request:
 
 permissions: {}
@@ -90,6 +90,17 @@ jobs:
                             "--block-ip", "2001:DB8::1")
           assert "Dropped: 1" in ipv6_report and "UDP: 1" in ipv6_report, ipv6_report
           print("Compressed IPv6 rule matched a packet with a Destination Options header.")
+
+          original = Path(sample).read_bytes()
+          many = build / "multi-batch.pcap"
+          many.write_bytes(original[:24] + original[24:] * 257)
+          single = build / "multi-single.pcap"
+          parallel = build / "multi-parallel.pcap"
+          expected = run("dpi", str(many), str(single), *rules)
+          actual = run("dpi", str(many), str(parallel), "--threads", "4", *rules)
+          assert expected == actual and "Packets: 1285" in actual and "Dropped: 771" in actual
+          assert single.read_bytes() == parallel.read_bytes()
+          print("Single and parallel output matched across 1,285 packets and multiple batches.")
           PY
       - name: Test the browser analyzer
         working-directory: source

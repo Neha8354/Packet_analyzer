@@ -1,8 +1,11 @@
 #include "packet.hpp"
 
 #include <algorithm>
+#include <condition_variable>
 #include <future>
+#include <mutex>
 #include <ostream>
+#include <thread>
 #include <tuple>
 #include <utility>
 
@@ -47,23 +50,83 @@ FlowKey key_for(const Packet& packet) {
     return {std::move(a), std::move(b), packet.ip_protocol, packet.has_ports};
 }
 
-std::vector<Packet> inspect_batch(const std::vector<Record>& records, unsigned workers) {
-    std::vector<Packet> decoded(records.size());
-    const auto jobs = std::min<std::size_t>(records.size(), std::max(1u, workers));
-    const auto chunk = (records.size() + jobs - 1) / jobs;
-    const auto inspect_range = [&](std::size_t begin, std::size_t end) {
-        for (auto i = begin; i < end; ++i) decoded[i] = inspect(records[i].bytes);
-    };
+class BatchDecoder {
+public:
+    explicit BatchDecoder(unsigned workers) : worker_limit_(std::max(1u, workers)) {}
 
-    std::vector<std::future<void>> futures;
-    for (auto begin = chunk; begin < records.size(); begin += chunk) {
-        futures.push_back(std::async(std::launch::async, inspect_range,
-                                    begin, std::min(begin + chunk, records.size())));
+    ~BatchDecoder() {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            stopping_ = true;
+        }
+        ready_.notify_all();
+        for (auto& worker : workers_) worker.join();
     }
-    inspect_range(0, std::min(chunk, records.size()));
-    for (auto& future : futures) future.get();
-    return decoded;
-}
+
+    std::vector<Packet> decode(const std::vector<Record>& records) {
+        std::vector<Packet> decoded(records.size());
+        const auto inspect_range = [&](std::size_t begin, std::size_t end) {
+            for (auto i = begin; i < end; ++i) decoded[i] = inspect(records[i].bytes);
+        };
+
+        const auto count = std::min<std::size_t>(records.size(), worker_limit_);
+        if (count <= 1) {
+            inspect_range(0, records.size());
+            return decoded;
+        }
+
+        if (workers_.empty()) {
+            workers_.reserve(count);
+            for (std::size_t i = 0; i < count; ++i) {
+                workers_.emplace_back(&BatchDecoder::work, this);
+            }
+        }
+
+        std::vector<Task> tasks;
+        std::vector<std::future<void>> done;
+        const auto chunk = (records.size() + count - 1) / count;
+        for (std::size_t begin = 0; begin < records.size(); begin += chunk) {
+            const auto end = std::min(begin + chunk, records.size());
+            tasks.emplace_back([&, begin, end] { inspect_range(begin, end); });
+            done.push_back(tasks.back().get_future());
+        }
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            pending_.swap(tasks);
+            next_ = 0;
+        }
+        ready_.notify_all();
+
+        // Keep batch storage alive until every worker finishes, even if one throws.
+        for (auto& completion : done) completion.wait();
+        for (auto& completion : done) completion.get();
+        return decoded;
+    }
+
+private:
+    using Task = std::packaged_task<void()>;
+
+    void work() {
+        for (;;) {
+            Task task;
+            {
+                std::unique_lock<std::mutex> lock(mutex_);
+                ready_.wait(lock, [&] { return stopping_ || next_ < pending_.size(); });
+                if (stopping_) return;
+                task = std::move(pending_[next_++]);
+            }
+            task();
+        }
+    }
+
+    const unsigned worker_limit_;
+    std::mutex mutex_;
+    std::condition_variable ready_;
+    std::vector<std::thread> workers_;
+    std::vector<Task> pending_;
+    std::size_t next_ = 0;
+    bool stopping_ = false;
+};
 
 } // namespace
 
@@ -80,6 +143,7 @@ Report analyze(Reader& reader, Writer* writer, const Options& options, std::ostr
 
     std::vector<Record> records;
     records.reserve(256);
+    BatchDecoder decoder(options.workers);
     for (;;) {
         records.clear();
         std::size_t batch_bytes = 0;
@@ -91,7 +155,7 @@ Report analyze(Reader& reader, Writer* writer, const Options& options, std::ostr
         }
         if (records.empty()) break;
 
-        auto decoded = inspect_batch(records, options.workers);
+        auto decoded = decoder.decode(records);
         for (std::size_t i = 0; i < records.size(); ++i) {
             auto& packet = decoded[i];
             ++report.packets;
