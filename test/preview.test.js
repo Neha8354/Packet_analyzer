@@ -22,3 +22,12 @@ test("exports just the selected rows", () => {
   assert.match(csv, /DNS reply: api\.example\.net AAAA — 2001:db8::14/);
   assert.doesNotMatch(csv, /TCP|ICMP|example\.com|example\.org/);
 });
+
+test("filters ARP and DHCP details and includes them in CSV output", () => {
+  const arp = filterPreview(rows, "ARP", "02:00:00:00:00:01");
+  assert.deepEqual(arp.map(row => row.number), [18]);
+  assert.match(previewCsv(arp), /ARP reply: 192\.0\.2\.1 is at 02:00:00:00:00:01/);
+  const dhcp = filterPreview(rows, "DHCP", "assigned ip");
+  assert.deepEqual(dhcp.map(row => row.number), [16]);
+  assert.match(previewCsv(dhcp), /DHCP ACK:.*assigned IP 192\.0\.2\.10/);
+});

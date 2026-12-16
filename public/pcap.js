@@ -35,6 +35,60 @@ function ipv4Address(frame, offset) {
   return Array.from({ length: 4 }, (_, index) => frame.getUint8(offset + index)).join(".");
 }
 
+function macAddress(frame, offset) {
+  return Array.from({ length: 6 }, (_, index) =>
+    frame.getUint8(offset + index).toString(16).padStart(2, "0")
+  ).join(":");
+}
+
+function arpFrame(frame, start, preview) {
+  const protocol = "ARP";
+  if (!preview || start + 28 > frame.byteLength || frame.getUint16(start) !== 1 ||
+      frame.getUint16(start + 2) !== 0x0800 || frame.getUint16(start + 4) !== 0x0604) return { protocol };
+  const source = ipv4Address(frame, start + 14);
+  const destination = ipv4Address(frame, start + 24);
+  const senderMac = macAddress(frame, start + 8);
+  const opcode = frame.getUint16(start + 6);
+  let details = "ARP operation " + opcode;
+  if (opcode === 1) details = `ARP request: Who has ${destination}? Tell ${source} (${senderMac}).`;
+  if (opcode === 2) details = `ARP reply: ${source} is at ${senderMac}.`;
+  return { protocol, source, destination, details };
+}
+
+const dhcpTypes = new Map([
+  [1, "Discover"], [2, "Offer"], [3, "Request"], [4, "Decline"],
+  [5, "ACK"], [6, "NAK"], [7, "Release"], [8, "Inform"],
+]);
+
+function dhcpDetails(message) {
+  if (message.byteLength < 244 || message.getUint32(236) !== 0x63825363) return undefined;
+  const operation = message.getUint8(0);
+  if (operation !== 1 && operation !== 2) return undefined;
+  const options = new Map();
+  for (let offset = 240; offset < message.byteLength;) {
+    const code = message.getUint8(offset++);
+    if (code === 0) continue;
+    if (code === 255) break;
+    if (offset === message.byteLength) return undefined;
+    const length = message.getUint8(offset++);
+    if (offset + length > message.byteLength) return undefined;
+    if (!options.has(code) && ((code === 53 && length === 1) ||
+        ((code === 50 || code === 51 || code === 54) && length === 4))) options.set(code, offset);
+    offset += length;
+  }
+
+  if (!options.has(53)) return undefined;
+  const type = dhcpTypes.get(message.getUint8(options.get(53)));
+  if (!type) return undefined;
+  const fields = [];
+  if (message.getUint16(1) === 0x0106) fields.push("client MAC " + macAddress(message, 28));
+  if (options.has(50)) fields.push("requested IP " + ipv4Address(message, options.get(50)));
+  if (message.getUint32(16) !== 0) fields.push((type === "ACK" ? "assigned IP " : "offered IP ") + ipv4Address(message, 16));
+  if (options.has(54)) fields.push("server " + ipv4Address(message, options.get(54)));
+  if (options.has(51)) fields.push("lease " + message.getUint32(options.get(51)) + " s");
+  return "DHCP " + type + (fields.length ? ": " + fields.join(" · ") : "");
+}
+
 function dnsName(message, offset, limit = message.byteLength) {
   const labels = [];
   let next;
@@ -135,7 +189,7 @@ function packetFrame(frame, preview) {
     type = frame.getUint16(start + 2);
     start += 4;
   }
-  if (type === 0x0806) return { protocol: "ARP" };
+  if (type === 0x0806) return arpFrame(frame, start, preview);
   if (type !== 0x0800 && type !== 0x86dd) return { protocol: "Other Ethernet" };
 
   const v4 = type === 0x0800;
@@ -168,7 +222,8 @@ function packetFrame(frame, preview) {
   let destination = destinationAddress;
   let sourcePort;
   let destinationPort;
-  let dns;
+  let application;
+  let details;
 
   if (firstFragment && ((id === 6 && offset + 20 <= end) ||
       (id === 17 && offset + 8 <= end && frame.getUint16(offset + 4) >= 8))) {
@@ -176,14 +231,19 @@ function packetFrame(frame, preview) {
     destinationPort = frame.getUint16(offset + 2);
     source = (v4 ? sourceAddress : "[" + sourceAddress + "]") + ":" + sourcePort;
     destination = (v4 ? destinationAddress : "[" + destinationAddress + "]") + ":" + destinationPort;
-    if (id === 17 && (sourcePort === 53 || destinationPort === 53)) {
+    if (id === 17) {
       const length = frame.getUint16(offset + 4);
-      if (offset + length <= end) {
-        dns = dnsDetails(new DataView(frame.buffer, frame.byteOffset + offset + 8, length - 8));
+      const dns = sourcePort === 53 || destinationPort === 53;
+      const dhcp = v4 && ((sourcePort === 67 && (destinationPort === 68 || destinationPort === 67)) ||
+        (sourcePort === 68 && destinationPort === 67));
+      if ((dns || dhcp) && offset + length <= end) {
+        const message = new DataView(frame.buffer, frame.byteOffset + offset + 8, length - 8);
+        details = dns ? dnsDetails(message) : dhcpDetails(message);
+        if (details) application = dns ? "DNS" : "DHCP";
       }
     }
   }
-  return { protocol, source, destination, sourceAddress, destinationAddress, sourcePort, destinationPort, dns };
+  return { protocol, source, destination, sourceAddress, destinationAddress, sourcePort, destinationPort, application, details };
 }
 
 export function analyzeCapture(buffer) {

@@ -3,10 +3,10 @@ export function filterPreview(rows, protocol, search) {
   const port = /^\d+$/.test(term) ? Number(term) : undefined;
 
   return rows.filter(row => {
-    if (protocol === "DNS" ? !row.dns : protocol && row.protocol !== protocol) return false;
+    if (protocol && protocol !== row.protocol && protocol !== row.application) return false;
     if (!term) return true;
     if (port !== undefined) return row.sourcePort === port || row.destinationPort === port;
-    return [row.sourceAddress, row.destinationAddress, row.source, row.destination, row.dns]
+    return [row.sourceAddress, row.destinationAddress, row.source, row.destination, row.details]
       .some(value => value?.toLowerCase().includes(term));
   });
 }
@@ -14,7 +14,7 @@ export function filterPreview(rows, protocol, search) {
 export function previewCsv(rows) {
   const records = [["packet", "protocol", "source", "destination", "captured_bytes", "details"]];
   for (const row of rows) {
-    records.push([row.number, row.protocol, row.source ?? "", row.destination ?? "", row.captured, row.dns ?? ""]);
+    records.push([row.number, row.protocol, row.source ?? "", row.destination ?? "", row.captured, row.details ?? ""]);
   }
   return records.map(record => record.map(value =>
     "\"" + String(value).replaceAll("\"", "\"\"") + "\""

@@ -29,7 +29,9 @@ function show(name, data) {
   protocol.replaceChildren(new Option("All protocols", ""), ...Array.from(
     new Set(preview.map(packet => packet.protocol)), name => new Option(name, name)
   ));
-  if (preview.some(packet => packet.dns)) protocol.add(new Option("DNS", "DNS"));
+  for (const application of new Set(preview.map(packet => packet.application).filter(Boolean))) {
+    protocol.add(new Option(application, application));
+  }
   endpoint.value = "";
   document.querySelector("#caption").textContent = "Preview of the first " +
     number.format(preview.length) + " of " + number.format(data.packets) + " packets";
@@ -44,7 +46,7 @@ function renderPreview() {
     " of " + number.format(preview.length) + " preview rows shown.";
   document.querySelector("#rows").replaceChildren(...visibleRows.map(packet => {
     const row = document.createElement("tr");
-    for (const value of [packet.number, packet.protocol, packet.source ?? "—", packet.destination ?? "—", packet.captured, packet.dns ?? "—"]) {
+    for (const value of [packet.number, packet.protocol, packet.source ?? "—", packet.destination ?? "—", packet.captured, packet.details ?? "—"]) {
       row.insertCell().textContent = value;
     }
     return row;
