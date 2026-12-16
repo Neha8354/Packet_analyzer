@@ -32,7 +32,9 @@ The CLI processes saved classic Ethernet captures, including VLAN-tagged frames 
 
 Open the deployed page and choose **Try sample** or select a `.pcap` file up to 32 MiB. The viewer shows up to 100 packet records and counts the entire capture. It supports classic PCAP with microsecond or nanosecond timestamps, IPv4, IPv6, TCP, UDP, ICMP, and Ethernet with VLAN tags. It follows common IPv6 extension headers to identify the transport protocol and displays IPv6 addresses in compressed form.
 
-Use **Protocol** and **Search IP or port** to refine the first 100 packet records. **Download CSV** saves the rows currently shown.
+Choose **Try sample**, then select **DNS** to see six DNS packets within the 12-packet demo. The **Details** column shows the queried names and types, IPv4 and IPv6 answers, and a reply for a name that does not exist. The viewer reads standard single-question DNS over UDP port 53 and displays A, AAAA, and CNAME answers when present. DNS packets are included in the UDP total.
+
+Use **Protocol** and **Search IP, port, or DNS details** to refine the first 100 packet records. **Download CSV** saves the rows currently shown, including DNS details.
 
 ### Run the browser viewer locally
 

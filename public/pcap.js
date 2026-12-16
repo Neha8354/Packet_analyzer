@@ -28,6 +28,86 @@ function ipv6Address(frame, offset) {
     hex.slice(bestStart + bestLength).join(":");
 }
 
+const dnsTypes = new Map([[1, "A"], [2, "NS"], [5, "CNAME"], [12, "PTR"], [15, "MX"], [16, "TXT"], [28, "AAAA"], [33, "SRV"], [65, "HTTPS"]]);
+const dnsCodes = ["NOERROR", "FORMERR", "SERVFAIL", "NXDOMAIN", "NOTIMP", "REFUSED"];
+
+function ipv4Address(frame, offset) {
+  return Array.from({ length: 4 }, (_, index) => frame.getUint8(offset + index)).join(".");
+}
+
+function dnsName(message, offset, limit = message.byteLength) {
+  const labels = [];
+  let next;
+  let expandedLength = 1;
+  let hops = 0;
+  while (offset < limit) {
+    const size = message.getUint8(offset);
+    if (size === 0) return { name: labels.join(".") || ".", next: next ?? offset + 1 };
+    if ((size & 0xc0) === 0xc0) {
+      if (offset + 2 > limit || ++hops > 32) return null;
+      const target = message.getUint16(offset) & 0x3fff;
+      if (target < 12 || target >= offset) return null;
+      next ??= offset + 2;
+      limit = offset;
+      offset = target;
+      continue;
+    }
+    expandedLength += size + 1;
+    if (size > 63 || expandedLength > 255 || offset + 1 + size > limit) return null;
+    let label = "";
+    for (let i = 1; i <= size; i++) {
+      const byte = message.getUint8(offset + i);
+      const char = String.fromCharCode(byte);
+      label += /[A-Za-z0-9_-]/.test(char) ? char : "\\" + String(byte).padStart(3, "0");
+    }
+    labels.push(label);
+    offset += size + 1;
+  }
+  return null;
+}
+
+function dnsDetails(message) {
+  const size = message.byteLength;
+  if (size < 12 || message.getUint16(4) !== 1) return undefined;
+  const flags = message.getUint16(2);
+  if ((flags & 0x7800) !== 0) return undefined;
+  const question = dnsName(message, 12);
+  if (!question || question.next + 4 > size) return undefined;
+  const type = message.getUint16(question.next);
+  const subject = question.name + " " + (dnsTypes.get(type) ?? "TYPE" + type);
+  if ((flags & 0x8000) === 0) return "DNS query: " + subject;
+
+  const code = flags & 15;
+  const answerCount = message.getUint16(6);
+  const reply = "DNS reply: " + subject;
+  if (flags & 0x0200) return reply + " — truncated";
+  if (code) return reply + " — " + (dnsCodes[code] ?? "RCODE " + code);
+  if (answerCount === 0) return reply + " — no answers";
+
+  const answers = [];
+  let offset = question.next + 4;
+  const inspected = Math.min(answerCount, 12);
+  for (let i = 0; i < inspected; i++) {
+    const owner = dnsName(message, offset);
+    if (!owner || owner.next + 10 > size) return undefined;
+    const recordType = message.getUint16(owner.next);
+    const recordClass = message.getUint16(owner.next + 2);
+    const length = message.getUint16(owner.next + 8);
+    const data = owner.next + 10;
+    offset = data + length;
+    if (offset > size) return undefined;
+    if (recordClass !== 1) continue;
+    if (recordType === 1 && length === 4) answers.push(ipv4Address(message, data));
+    if (recordType === 28 && length === 16) answers.push(ipv6Address(message, data));
+    if (recordType === 5) {
+      const alias = dnsName(message, data, offset);
+      if (alias?.next === offset) answers.push("CNAME " + alias.name);
+    }
+  }
+  const count = answerCount + (answerCount === 1 ? " answer" : " answers");
+  return reply + " — " + (answers.length ? answers.join(", ") + " (" + count + ")" : count);
+}
+
 function ipv6Transport(frame, start, end) {
   let id = frame.getUint8(start + 6);
   let offset = start + 40;
@@ -81,15 +161,14 @@ function packetFrame(frame, preview) {
   const protocol = protocols.get(id) ?? "IP " + id;
   if (!preview) return { protocol };
 
-  const address = offset => v4
-    ? Array.from({ length: 4 }, (_, index) => frame.getUint8(offset + index)).join(".")
-    : ipv6Address(frame, offset);
-  const sourceAddress = address(start + (v4 ? 12 : 8));
-  const destinationAddress = address(start + (v4 ? 16 : 24));
+  const address = v4 ? ipv4Address : ipv6Address;
+  const sourceAddress = address(frame, start + (v4 ? 12 : 8));
+  const destinationAddress = address(frame, start + (v4 ? 16 : 24));
   let source = sourceAddress;
   let destination = destinationAddress;
   let sourcePort;
   let destinationPort;
+  let dns;
 
   if (firstFragment && ((id === 6 && offset + 20 <= end) ||
       (id === 17 && offset + 8 <= end && frame.getUint16(offset + 4) >= 8))) {
@@ -97,8 +176,14 @@ function packetFrame(frame, preview) {
     destinationPort = frame.getUint16(offset + 2);
     source = (v4 ? sourceAddress : "[" + sourceAddress + "]") + ":" + sourcePort;
     destination = (v4 ? destinationAddress : "[" + destinationAddress + "]") + ":" + destinationPort;
+    if (id === 17 && (sourcePort === 53 || destinationPort === 53)) {
+      const length = frame.getUint16(offset + 4);
+      if (offset + length <= end) {
+        dns = dnsDetails(new DataView(frame.buffer, frame.byteOffset + offset + 8, length - 8));
+      }
+    }
   }
-  return { protocol, source, destination, sourceAddress, destinationAddress, sourcePort, destinationPort };
+  return { protocol, source, destination, sourceAddress, destinationAddress, sourcePort, destinationPort, dns };
 }
 
 export function analyzeCapture(buffer) {

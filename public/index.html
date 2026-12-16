@@ -26,8 +26,8 @@
           <select id="protocol"></select>
         </div>
         <div>
-          <label for="endpoint">Search IP or port</label>
-          <input id="endpoint" type="search" placeholder="192.0.2.1 or 443" autocomplete="off">
+          <label for="endpoint">Search IP, port, or DNS details</label>
+          <input id="endpoint" type="search" placeholder="443 or example.com" autocomplete="off">
         </div>
         <button id="export" type="button">Download CSV</button>
       </div>
@@ -35,7 +35,7 @@
       <div class="panel table-wrap">
         <table>
           <caption id="caption"></caption>
-          <thead><tr><th scope="col">Packet</th><th scope="col">Protocol</th><th scope="col">Source</th><th scope="col">Destination</th><th scope="col">Captured bytes</th></tr></thead>
+          <thead><tr><th scope="col">Packet</th><th scope="col">Protocol</th><th scope="col">Source</th><th scope="col">Destination</th><th scope="col">Captured bytes</th><th scope="col">Details</th></tr></thead>
           <tbody id="rows"></tbody>
         </table>
       </div>

@@ -34,3 +34,4 @@ table { width: 100%; border-collapse: collapse; }
 caption { text-align: left; font-weight: 650; }
 caption, th, td { padding: .6rem .9rem; }
 td, th { text-align: left; border-top: 1px solid #35564d; white-space: nowrap; }
+td:last-child { min-width: 14rem; white-space: normal; overflow-wrap: anywhere; }
